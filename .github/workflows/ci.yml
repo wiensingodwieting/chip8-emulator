@@ -1,0 +1,58 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Reference ROMs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Timendus/chip8-test-suite
+          ref: ab58fc1ff757972f7822249830ef59eab135cc85
+          path: test-suite
+          persist-credentials: false
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev cmake ninja-build
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIP8_TEST_ROM_DIR="$PWD/test-suite/bin" && cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Sanitized core
+        run: |
+          cmake -S . -B sanitized -G Ninja -DCHIP8_BUILD_APP=OFF -DCHIP8_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build sanitized
+          ctest --test-dir sanitized --output-on-failure
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-SDL2
+      - name: Build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure

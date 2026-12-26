@@ -1,15 +1,69 @@
 # CHIP-8 Emulator
 
-A standalone CHIP-8 emulator written in C++20, with SDL2 graphics and keyboard input.
+A standalone CHIP-8 interpreter for Linux and Windows, written in C++20 with SDL2.
 
 ## Features
 
-- Standard CHIP-8 instruction set, 4 KiB memory, registers, stack, timers, and font set.
-- Monochrome 64×32 display, upscaled to a 640×320 SDL2 window.
-- Independent CPU (~700 Hz) and timer (60 Hz) update loops.
-- Nix development shell for a reproducible Linux toolchain.
+- CHIP-8, modern SUPER-CHIP and XO-CHIP instruction sets, with separate compatibility profiles.
+- 64×32 and 128×64 displays, four palettes, XO-CHIP color planes and programmable audio.
+- Resizable window, integer pixel scaling, fullscreen, keyboard and SDL game controller input.
+- ROM browser with filtering, drag and drop, pause, reset, adjustable CPU speed and sound.
+- Debugger with registers, timers, stack pointer, disassembly, hex memory view, breakpoints, stepping and bounded rewind.
+- Save states with ROM identity, integrity checks and safe replacement of the previous file.
 
-## Keypad mapping
+## Build and run
+
+### NixOS
+
+```bash
+nix develop -c cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+nix develop -c cmake --build build -j
+nix develop -c ./build/chip8
+```
+
+If flakes are not enabled, use `nix --extra-experimental-features "nix-command flakes" develop`.
+
+The application can also open a ROM directly:
+
+```bash
+./build/chip8 --profile original roms/pong.ch8
+./build/chip8 --profile superchip --scale 12 roms/example.ch8
+./build/chip8 --profile xochip --speed 1000 roms/example.xo8
+```
+
+### Linux and Windows
+
+Install a C++20 compiler, CMake and SDL2 development libraries. On Windows, MSYS2 UCRT64 is supported by the CI build configuration:
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/chip8.exe
+```
+
+Run without a ROM argument to browse files. On Linux use `./build/chip8`.
+
+## Controls
+
+| Action | Control |
+|---|---|
+| Open ROM | Ctrl+O, Open, or drag and drop |
+| Pause / resume | Space |
+| Reset ROM | Backspace |
+| CPU speed | Page Up / Page Down |
+| Palettes | F1–F4 |
+| Save / load state | F5 / F8 |
+| Compatibility profile (reloads ROM) | F6 |
+| Rewind | F7 |
+| Debugger | F9 |
+| Help | F10 |
+| Fullscreen | F11 |
+| Breakpoint (debugger open) | F12 |
+| Step (paused) | N |
+| Advance one 60 Hz timer tick (paused) | T |
+| Mute | M |
+| Close panel / exit | Esc |
 
 ```text
 CHIP-8 keypad:       Keyboard:
@@ -19,88 +73,40 @@ CHIP-8 keypad:       Keyboard:
 A 0 B F              Z X C V
 ```
 
-Press `Esc` or close the window to quit.
+Controller mapping: D-pad up/down/left/right = 2/8/4/6, A/B/X/Y = 5/0/A/B, shoulders = 1/3, Start = pause. Keep the keyboard available for ROMs that use other keys.
 
-Extra controls:
+Pong uses `1` and `Q` for the left paddle, `4` and `R` for the right paddle. Other ROMs may use different keys.
 
-- `Space` — pause/resume
-- `Backspace` — reset the current ROM
-- `N` — execute one CPU step while paused
-- `M` — mute/unmute sound
-- `PgUp` / `PgDn` — CPU speed up/down
-- `F6` — cycle compatibility profile (`modern`, `original`, `superchip`)
-- Drag and drop a ROM file onto the window to load it
+## Compatibility
 
-### Palettes and sound
+| Profile | Shift source | Fx55/Fx65 increment I | Logic resets VF | Jump offset | Drawing |
+|---|---|---|---|---|---|
+| modern | Vx | No | No | Vx | Clipped |
+| original (VIP) | Vy | Yes | Yes | V0 | Clipped, display wait |
+| superchip | Vx | No | No | Vx | Clipped |
+| xochip | Vy | Yes | No | V0 | Wraps |
 
-- `F1` — Classic white on black
-- `F2` — Matrix green
-- `F3` — Game Boy green
-- `F4` — Cyberpunk pink
+The SUPER-CHIP profile targets modern compatibility, not cycle-accurate historical HP48 low-resolution half-pixel behavior. XO-CHIP provides 64 KiB of memory, 16-bit index loads, two drawing planes, register ranges and audio patterns. No host-machine code is executed; unsupported instructions halt with a diagnostic.
 
-The emulator plays a 440 Hz tone while a ROM's CHIP-8 sound timer is active.
+## State files
 
-### Save states
+F5 writes a state beside the loaded ROM, for example `pong.ch8.state`. F8 restores it. The format includes the original ROM's identity, memory, registers, timers, display, profile, quirks and RNG state. Version 2 files can be read when their recorded ROM identity matches; old states from self-modifying ROMs may not match.
 
-- `F5` saves the current emulator state beside the ROM as `<rom>.state` (for example, `pong.ch8.state`).
-- `F8` loads that file and resumes from the saved moment.
-- The state format has a magic header, version, checksum, and the size/hash of the ROM it belongs to. If the file is missing, corrupt, or belongs to another ROM, the emulator keeps running and prints a message in the terminal and on screen.
+ROM and state readers reject non-regular files, enforce size limits before allocating, and validate state contents before replacing the running machine. The checksum detects corruption; it is not an authenticity signature. Save files are written through an exclusive temporary file and replaced only after a complete write. Concurrent changes to a shared directory or failure during power loss are not covered by these guarantees.
 
-### Compatibility profiles
+Rewind keeps up to 180 snapshots in memory while the application is running, captured at approximately 15 Hz or before manual CPU steps. It does not create files.
 
-Some ROMs expect slightly different CHIP-8 behaviour. Choose a profile with `--profile` or cycle it with `F6`:
-
-- `modern` — current common behaviour: shifts use `Vy`, `Fx55/Fx65` do not change `I`, sprites are clipped at the edge.
-- `original` — older behaviour: shifts use `Vx`, `Fx55/Fx65` increment `I`, logic operations reset `VF`.
-- `superchip` — Super-CHIP style: sprites wrap around the edge, `Fx1E` sets `VF` on overflow.
+## Tests
 
 ```bash
-./build/chip8 --profile original roms/pong.ch8
-./build/chip8 --profile superchip --scale 12 roms/pong.ch8
-```
-
-### Pong controls
-
-The Pong ROM used for testing uses four keys:
-
-| Player | Move up | Move down |
-| --- | --- | --- |
-| Left paddle | `1` | `Q` |
-| Right paddle | `4` | `R` |
-
-This slightly unusual layout comes from the original CHIP-8 hexadecimal keypad. Other ROMs can use different keys; the full mapping above is available to every ROM.
-
-## Build and run
-
-### NixOS
-
-```bash
-nix develop
-cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build build
-./build/chip8 roms/test.ch8
-```
-
-Run the automated tests with:
-
-```bash
+nix develop -c cmake --build build -j
 nix develop -c ctest --test-dir build --output-on-failure
 ```
 
-If Nix flakes are not enabled, use:
+The core can be built without SDL2 using `-DCHIP8_BUILD_APP=OFF`; for GCC/Clang, `-DCHIP8_SANITIZE=ON` enables address and undefined behavior sanitizers.
 
-```bash
-nix --extra-experimental-features "nix-command flakes" develop
-```
-
-### Other Linux distributions
-
-Install CMake, a C++20 compiler, pkg-config, and SDL2 development headers, then run the same CMake commands above.
+The optional reference tests use [Timendus' test suite](https://github.com/Timendus/chip8-test-suite), pinned to revision `ab58fc1ff757972f7822249830ef59eab135cc85`. Test ROMs are not included in this repository. Clone the suite separately and configure with `-DCHIP8_TEST_ROM_DIR=/path/to/chip8-test-suite/bin`. The tests compare the logo, IBM logo, Corax+ and flags framebuffers to the upstream reference images.
 
 ## ROMs
 
-ROMs are separate binary programs. `roms/test.ch8` is a tiny local smoke test that draws a `0`. Downloaded game ROMs are ignored by Git; run one with:
-
-```bash
-./build/chip8 roms/pong.ch8
-```
+ROMs are separate binary programs. `roms/test.ch8` is a small local smoke test which draws a zero. Supply your own ROMs; downloaded games are not included.
