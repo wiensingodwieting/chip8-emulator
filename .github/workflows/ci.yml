@@ -23,9 +23,9 @@ jobs:
           path: test-suite
           persist-credentials: false
       - name: Dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev cmake ninja-build
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev qt6-base-dev qt6-qpa-plugins cmake ninja-build
       - name: Build
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIP8_TEST_ROM_DIR="$PWD/test-suite/bin" && cmake --build build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIP8_BUILD_LEGACY_SDL=ON -DCHIP8_TEST_ROM_DIR="$PWD/test-suite/bin" && cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
       - name: Sanitized core
@@ -52,7 +52,20 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-qt6-base
       - name: Build
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIP8_BUILD_LEGACY_SDL=ON && cmake --build build
       - name: Tests
         run: ctest --test-dir build --output-on-failure
+  nix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3 # v31
+      - name: Build wrapped Nix package
+        run: nix build --no-write-lock-file
+      - name: Packaged application smoke test
+        run: QT_QPA_PLATFORM=offscreen SDL_AUDIODRIVER=dummy ./result/bin/chip8 --smoke-test roms/test.ch8

@@ -1,19 +1,27 @@
 # CHIP-8 Emulator
 
-A standalone CHIP-8 interpreter for Linux and Windows, written in C++20 with SDL2.
+A standalone CHIP-8 interpreter for Linux and Windows, written in C++20 with Qt 6 Widgets and SDL2 audio/controller input.
 
 ## Features
 
 - CHIP-8, modern SUPER-CHIP and XO-CHIP instruction sets, with separate compatibility profiles.
 - 64×32 and 128×64 displays, four palettes, XO-CHIP color planes and programmable audio.
 - Resizable window, integer pixel scaling, fullscreen, keyboard and SDL game controller input.
-- ROM browser with filtering, drag and drop, pause, reset, adjustable CPU speed and sound.
-- Debugger with registers, timers, stack pointer, disassembly, hex memory view, breakpoints, stepping and bounded rewind.
+- Native file picker, searchable ROM library, recent files, drag and drop, pause, reset, adjustable CPU speed and sound.
+- Dockable debugger with registers, timers, stack, disassembly, hex memory view, breakpoints, stepping and bounded rewind.
 - Save states with ROM identity, integrity checks and safe replacement of the previous file.
 
 ## Build and run
 
 ### NixOS
+
+The flake builds a wrapped Qt application with Wayland support:
+
+```bash
+nix run .
+```
+
+For development:
 
 ```bash
 nix develop -c cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -33,16 +41,16 @@ The application can also open a ROM directly:
 
 ### Linux and Windows
 
-Install a C++20 compiler, CMake and SDL2 development libraries. On Windows, MSYS2 UCRT64 is supported by the CI build configuration:
+Install a C++20 compiler, CMake, Qt 6 Widgets (6.4 or newer) and SDL2 development libraries. On Windows, MSYS2 UCRT64 is supported by the CI build configuration:
 
 ```bash
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-ninja
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-ninja
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/chip8.exe
 ```
 
-Run without a ROM argument to browse files. On Linux use `./build/chip8`.
+Run without a ROM argument to browse files. On Linux use `./build/chip8`. The previous SDL-only frontend can still be built by configuring with `-DCHIP8_BUILD_LEGACY_SDL=ON` (executable `chip8-sdl`).
 
 ## Controls
 
@@ -103,7 +111,7 @@ nix develop -c cmake --build build -j
 nix develop -c ctest --test-dir build --output-on-failure
 ```
 
-The core can be built without SDL2 using `-DCHIP8_BUILD_APP=OFF`; for GCC/Clang, `-DCHIP8_SANITIZE=ON` enables address and undefined behavior sanitizers.
+The core can be built without Qt or SDL2 using `-DCHIP8_BUILD_APP=OFF`; for GCC/Clang, `-DCHIP8_SANITIZE=ON` enables address and undefined behavior sanitizers.
 
 The optional reference tests use [Timendus' test suite](https://github.com/Timendus/chip8-test-suite), pinned to revision `ab58fc1ff757972f7822249830ef59eab135cc85`. Test ROMs are not included in this repository. Clone the suite separately and configure with `-DCHIP8_TEST_ROM_DIR=/path/to/chip8-test-suite/bin`. The tests compare the logo, IBM logo, Corax+ and flags framebuffers to the upstream reference images.
 
