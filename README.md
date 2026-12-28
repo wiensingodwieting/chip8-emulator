@@ -2,6 +2,14 @@
 
 A standalone CHIP-8 interpreter for Linux and Windows, written in C++20 with Qt 6 Widgets and SDL2 audio/controller input.
 
+## Screenshots
+
+Actual Qt application window captures from the Linux/Xvfb candidate smoke test, using the bundled `test.ch8` ROM (not mockups).
+
+![ROM library with searchable files](screenshots/library.png)
+
+![Paused emulator with the docked CPU debugger, disassembly and memory view](screenshots/debugger.png)
+
 ## Features
 
 - CHIP-8, modern SUPER-CHIP and XO-CHIP instruction sets, with separate compatibility profiles.
