@@ -1,0 +1,93 @@
+name: Release candidate
+on:
+  push:
+    branches: ["release/1.1.0-candidate"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev qt6-base-dev qt6-qpa-plugins cmake ninja-build xvfb xauth
+      - name: Build application
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHIP8_BUILD_TESTS=OFF && cmake --build build
+      - name: Capture real application windows
+        run: |
+          xvfb-run -a env QT_QPA_PLATFORM=xcb SDL_AUDIODRIVER=dummy CHIP8_QT_SMOKE_DIR="$PWD/screenshots-ci" ./build/chip8 --smoke-test roms/test.ch8
+          for file in library game debugger compact; do test -s "screenshots-ci/$file.png"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chip8-qt-screenshots-linux
+          path: screenshots-ci/*.png
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-qt6-base
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Collect runtime DLLs and licenses
+        run: bash scripts/package-windows.sh build chip8-windows-x64
+      - name: Archive, extract, and smoke-test with system-only PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:GITHUB_WORKSPACE "chip8-1.1.0-candidate-windows-x64.zip"
+          Compress-Archive -Path chip8-windows-x64/* -DestinationPath $archive
+          $extracted = Join-Path $env:RUNNER_TEMP "chip8-package-test"
+          Expand-Archive -Path $archive -DestinationPath $extracted
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH, Env:QT_QPA_PLATFORM_PLUGIN_PATH, Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
+          $env:QT_QPA_PLATFORM = "windows"
+          $env:SDL_AUDIODRIVER = "dummy"
+          $screenshots = Join-Path $env:GITHUB_WORKSPACE "screenshots-windows"
+          $env:CHIP8_QT_SMOKE_DIR = $screenshots
+          Push-Location $extracted
+          try {
+            & .\chip8.exe --smoke-test roms\test.ch8
+            if ($LASTEXITCODE -ne 0) { throw "Extracted GUI smoke test failed: $LASTEXITCODE" }
+            & .\chip8.exe --frames=30 roms\test.ch8
+            if ($LASTEXITCODE -ne 0) { throw "Extracted GUI runtime test failed: $LASTEXITCODE" }
+          } finally { Pop-Location }
+          foreach ($file in @("library","game","debugger","compact")) {
+            if (!(Test-Path (Join-Path $screenshots "$file.png") -PathType Leaf)) { throw "Missing screenshot: $file" }
+          }
+          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() + "  " + (Split-Path $archive -Leaf) | Set-Content "$archive.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chip8-windows-x64-candidate
+          path: |
+            chip8-1.1.0-candidate-windows-x64.zip
+            chip8-1.1.0-candidate-windows-x64.zip.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chip8-qt-screenshots-windows
+          path: screenshots-windows/*.png
+          if-no-files-found: error
