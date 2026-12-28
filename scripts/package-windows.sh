@@ -7,7 +7,7 @@ export LC_ALL=C
 build="$1"; stage="$2"
 [[ -f "$build/chip8.exe" && ! -e "$stage" ]] || { echo "Build chip8.exe first; stage must not exist." >&2; exit 1; }
 bin="${MSYSTEM_PREFIX:?}/bin"
-plugins=$(cygpath -u "$(qmake6 -query QT_INSTALL_PLUGINS)")
+plugins=$(cygpath -u "$(qmake6 -query QT_INSTALL_PLUGINS | tr -d "\\r")")
 system32="$(cygpath -u "${SystemRoot:-C:\Windows}")/System32"
 mkdir -p "$stage/platforms" "$stage/licenses" "$stage/roms"
 cp -- "$build/chip8.exe" "$stage/chip8.exe"
@@ -27,7 +27,7 @@ for ((i=0; i<${#queue[@]}; ++i)); do
     owner=$(pacman -Qoq -- "$src")
     owners["$owner"]=1
   fi
-  imports=$(objdump -p -- "$src" | sed -n "s/^[[:space:]]*DLL Name:[[:space:]]*//p")
+  imports=$(objdump -p -- "$src" | sed -n "s/^[[:space:]]*DLL Name:[[:space:]]*//p" | tr -d "\\r")
   while IFS= read -r dll; do
     [[ -n "$dll" ]] || continue
     [[ "$dll" =~ ^[A-Za-z0-9_.+-]+\.[Dd][Ll][Ll]$ ]] || { echo "Unexpected import: $dll" >&2; exit 1; }
