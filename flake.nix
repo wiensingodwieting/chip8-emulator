@@ -9,7 +9,7 @@
       pkgs = nixpkgs.legacyPackages.${system};
       chip8 = pkgs.stdenv.mkDerivation {
         pname = "chip8-emulator";
-        version = "0.2.0";
+        version = "1.1.0";
         src = pkgs.lib.cleanSource self.outPath;
         nativeBuildInputs = with pkgs; [ cmake pkg-config qt6.wrapQtAppsHook ];
         buildInputs = with pkgs; [ SDL2 qt6.qtbase qt6.qtwayland ];
