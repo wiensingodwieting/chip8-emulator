@@ -54,31 +54,45 @@ jobs:
           ctest --test-dir build --output-on-failure
       - name: Collect runtime DLLs and licenses
         run: bash scripts/package-windows.sh build chip8-windows-x64
-      - name: Archive, extract, and smoke-test with system-only PATH
+      - name: Archive and extract candidate
         shell: pwsh
+        timeout-minutes: 5
         run: |
           $ErrorActionPreference = "Stop"
           $archive = Join-Path $env:GITHUB_WORKSPACE "chip8-1.1.0-candidate-windows-x64.zip"
           Compress-Archive -Path chip8-windows-x64/* -DestinationPath $archive
           $extracted = Join-Path $env:RUNNER_TEMP "chip8-package-test"
           Expand-Archive -Path $archive -DestinationPath $extracted
+          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() + "  " + (Split-Path $archive -Leaf) | Set-Content "$archive.sha256" -Encoding ascii
+      - name: Smoke-test extracted GUI with system-only PATH
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = "Stop"
+          $extracted = Join-Path $env:RUNNER_TEMP "chip8-package-test"
+          $exe = Join-Path $extracted "chip8.exe"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH, Env:QT_QPA_PLATFORM_PLUGIN_PATH, Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
           $env:QT_QPA_PLATFORM = "windows"
+          $env:QT_DEBUG_PLUGINS = "1"
           $env:SDL_AUDIODRIVER = "dummy"
           $screenshots = Join-Path $env:GITHUB_WORKSPACE "screenshots-windows"
           $env:CHIP8_QT_SMOKE_DIR = $screenshots
-          Push-Location $extracted
-          try {
-            & .\chip8.exe --smoke-test roms\test.ch8
-            if ($LASTEXITCODE -ne 0) { throw "Extracted GUI smoke test failed: $LASTEXITCODE" }
-            & .\chip8.exe --frames=30 roms\test.ch8
-            if ($LASTEXITCODE -ne 0) { throw "Extracted GUI runtime test failed: $LASTEXITCODE" }
-          } finally { Pop-Location }
+          function Test-ExtractedApp($mode) {
+            $stdout = Join-Path $env:RUNNER_TEMP "chip8-$mode-stdout.log"
+            $stderr = Join-Path $env:RUNNER_TEMP "chip8-$mode-stderr.log"
+            $p = Start-Process -FilePath $exe -ArgumentList @("--$mode", "roms/test.ch8") -WorkingDirectory $extracted -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            $finished = $p.WaitForExit(45000)
+            if (!$finished) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+            if (!$finished) { throw "Extracted GUI timed out: $mode" }
+            if ($p.ExitCode -ne 0) { throw "Extracted GUI failed: $mode, $($p.ExitCode)" }
+          }
+          Test-ExtractedApp "smoke-test"
+          Test-ExtractedApp "frames=30"
           foreach ($file in @("library","game","debugger","compact")) {
             if (!(Test-Path (Join-Path $screenshots "$file.png") -PathType Leaf)) { throw "Missing screenshot: $file" }
           }
-          (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() + "  " + (Split-Path $archive -Leaf) | Set-Content "$archive.sha256" -Encoding ascii
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chip8-windows-x64-candidate
