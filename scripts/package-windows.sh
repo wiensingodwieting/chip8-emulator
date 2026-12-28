@@ -26,6 +26,14 @@ for ((i=0; i<${#queue[@]}; ++i)); do
   if [[ "$src" != "$build/chip8.exe" ]]; then
     owner=$(pacman -Qoq -- "$src")
     owners["$owner"]=1
+    # Current MSYS2 SDL2 is sdl2-compat, which dynamically loads SDL3.dll
+    # in DllMain. PE import inspection cannot discover this dependency.
+    if [[ "$owner" == mingw-w64-ucrt-x86_64-sdl2-compat && -z "${seen[sdl3.dll]:-}" ]]; then
+      cp -- "$bin/SDL3.dll" "$stage/SDL3.dll"
+      seen[sdl3.dll]=1
+      queue+=("$bin/SDL3.dll")
+      echo "Staged SDL3.dll for sdl2-compat"
+    fi
   fi
   imports=$(objdump -p -- "$src" | sed -n "s/^[[:space:]]*DLL Name:[[:space:]]*//p" | tr -d "\\r")
   while IFS= read -r dll; do
@@ -63,3 +71,5 @@ for owner in "${!owners[@]}"; do
 done
 sort -o "$stage/THIRD_PARTY_PACKAGES.txt" "$stage/THIRD_PARTY_PACKAGES.txt"
 echo "Candidate staged at $stage"
+printf "Runtime DLLs:\n"
+find "$stage" -iname "*.dll" -type f -print | sort
